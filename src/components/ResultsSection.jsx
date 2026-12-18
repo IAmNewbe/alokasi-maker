@@ -1,31 +1,59 @@
 import { useMemo } from "react";
-import { InfoIcon} from "./icons";
+import { InfoIcon } from "./icons";
 
-function Cell({ col, value }) {
+// Cari warna latar baris (hex tanpa #) sesuai tab aktif
+function getRowHex(tab, row, locColors, boardColors) {
+  if (tab === "fiber") {
+    const loc = row["LOC"];
+    return loc && locColors[loc] ? locColors[loc] : "";
+  }
+  if (tab === "board") {
+    const subrack = String(row["Subrack Name"] ?? "").trim();
+    const shelf = String(row["Shelf"] ?? "").trim();
+    return boardColors[`${subrack}||${shelf}`] || "";
+  }
+  return "";
+}
+
+function Cell({ col, value, tab, rowHex }) {
   const str = String(value ?? "");
-  let cls = "px-3 py-2 whitespace-nowrap text-slate-700";
+  let cls = "px-3 py-2 whitespace-nowrap text-slate-800";
+
+  // Di tab fiber, kolom Remarks tidak diwarnai (badge sendiri yang berwarna)
+  const colored = rowHex && !(tab === "fiber" && col === "Remarks");
+  const style = colored ? { backgroundColor: `#${rowHex}` } : undefined;
 
   if (col === "Remarks" && str.includes("DAYTIME")) {
     return (
-      <td className={cls}>
+      <td className={cls} style={style}>
         <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-100 text-emerald-800">{str}</span>
       </td>
     );
   }
   if (col === "Remarks" && str.includes("MIGRATION")) {
     return (
-      <td className={cls}>
+      <td className={cls} style={style}>
         <span className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-100 text-amber-800">{str}</span>
       </td>
     );
   }
-  if (col === "<--->") cls += " text-slate-400 font-mono text-center";
-  return <td className={cls}>{str}</td>;
+  if (col === "<--->") {
+    cls += " text-slate-500 font-mono text-center";
+  } else if (col === "LOC" && rowHex) {
+    cls += " font-medium text-slate-900";
+  }
+  return (
+    <td className={cls} style={style}>
+      {str}
+    </td>
+  );
 }
 
 export default function ResultsSection({
   stats,
   data,
+  locColors,
+  boardColors,
   mode,
   devMode,
   activeTab,
@@ -114,7 +142,7 @@ export default function ResultsSection({
               placeholder="Cari board, slot, port, LOC..."
               className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-            <InfoIcon  className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+            <InfoIcon className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
           </div>
         </div>
 
@@ -138,13 +166,16 @@ export default function ResultsSection({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {filtered.map((row, i) => (
-                    <tr key={i} className="hover:bg-slate-50/80 transition">
-                      {cols.map((c) => (
-                        <Cell key={c} col={c} value={row[c]} />
-                      ))}
-                    </tr>
-                  ))}
+                  {filtered.map((row, i) => {
+                    const rowHex = getRowHex(activeTab, row, locColors, boardColors);
+                    return (
+                      <tr key={i} className="hover:opacity-90 transition">
+                        {cols.map((c) => (
+                          <Cell key={c} col={c} value={row[c]} tab={activeTab} rowHex={rowHex} />
+                        ))}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </>
             )}

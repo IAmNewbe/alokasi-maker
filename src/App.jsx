@@ -101,6 +101,8 @@ export default function App() {
           fiber: result.internal_fibers,
           unmatched: result.unmatched,
         },
+        locColors: result.loc_colors || {},
+        boardColors: result.board_colors || {},
         mode, // snapshot mode & dev option saat ekstraksi dijalankan
         devMode: options.developerMode,
       });
@@ -243,10 +245,12 @@ export default function App() {
           )}
         </div>
 
-        {results && (
+                {results && (
           <ResultsSection
             stats={results.stats}
             data={results.data}
+            locColors={results.locColors}
+            boardColors={results.boardColors}
             mode={results.mode}
             devMode={results.devMode}
             activeTab={activeTab}

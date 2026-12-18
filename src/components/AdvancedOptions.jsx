@@ -36,7 +36,7 @@ export default function AdvancedOptions({ open, onToggle, options, onChange }) {
               <div>
                 <div className="text-xs font-semibold text-slate-800">Hanya Koneksi Board Baru</div>
                 <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                  Hanya menampilkan koneksi dari / ke board baru
+                  Hanya menampilkan koneksi dari / ke board baru (atau konektor berwarna)
                 </div>
               </div>
               <input

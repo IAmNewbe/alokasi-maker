@@ -1,8 +1,10 @@
 import re
 import math
 import json
+import colorsys
 import pandas as pd
 import openpyxl
+from openpyxl.styles import PatternFill
 from vsdx import VisioFile
 
 def run_extraction(
@@ -102,6 +104,32 @@ def run_extraction(
             return int(s) >= 2
         return False
 
+    def generate_hue_color_map(keys):
+        """Membagi 360 derajat Hue secara merata untuk setiap key unik."""
+        unique_keys = []
+        for k in keys:
+            if k and k not in unique_keys:
+                unique_keys.append(k)
+        n = len(unique_keys)
+        color_map = {}
+        for i, key in enumerate(unique_keys):
+            h = (i / max(n, 1)) % 1.0  # Distribusi merata 0..360 derajat
+            # Menggunakan HSV: S=0.25, V=1.0 (pastel cerah & lembut)
+            r, g, b = colorsys.hsv_to_rgb(h, 0.25, 1.0)
+            hex_color = f"{int(r*255):02X}{int(g*255):02X}{int(b*255):02X}"
+            color_map[key] = hex_color
+        return color_map
+
+    def generate_loc_color_map(rows):
+        return generate_hue_color_map([r.get("LOC", "") for r in rows])
+
+    def generate_board_group_color_map(rows):
+        return generate_hue_color_map([
+            f"{str(r.get('Subrack Name', '')).strip()}||{str(r.get('Shelf', '')).strip()}"
+            for r in rows
+            if str(r.get("Subrack Name", "")).strip() or str(r.get("Shelf", "")).strip()
+        ])
+
     def get_board_color_status(shape):
         if shape is None:
             return False, ""
@@ -186,6 +214,20 @@ def run_extraction(
                     if v is not None:
                         return str(v).strip()
         return None
+
+    def get_connector_color_status(shape):
+        """Mengecek apakah garis konektor itu sendiri berwarna (non-monokrom)."""
+        if shape is None:
+            return False, ""
+        l_val = _read_cell_val(shape, "LineColor")
+        if _is_chromatic_color(l_val):
+            return True, f"Line:{l_val}"
+        master = getattr(shape, "master_shape", None)
+        if master is not None:
+            m_val = _read_cell_val(master, "LineColor")
+            if _is_chromatic_color(m_val):
+                return True, f"Line:{m_val}"
+        return False, ""
 
     def get_connector_arrows(shape):
         b_val = _read_cell_val(shape, "BeginArrow")
@@ -328,6 +370,11 @@ def run_extraction(
             target = m_dir.group(1).strip() if m_dir else clean_page
             return {"kind": "DIR", "loc": f"WORKING DIR {target}", "dir_target": target}
 
+        if "OMS_GROUP" in upper_name:
+            m_dir = re.search(r"\(To-([^)]+)\)", clean_page, re.IGNORECASE)
+            target = m_dir.group(1).strip() if m_dir else clean_page
+            return {"kind": "DIR", "loc": f"DIR {target}", "dir_target": target}
+
         if "LOCAL" in upper_name:
             return {"kind": "LOCAL", "loc": clean_page, "dir_target": ""}
 
@@ -335,7 +382,7 @@ def run_extraction(
 
     def get_loc_sort_priority(loc_str):
         u = str(loc_str).strip().upper()
-        if u.startswith("WORKING DIR") or u.startswith("PROTECTION DIR"):
+        if u.startswith("WORKING DIR") or u.startswith("PROTECTION DIR") or u.startswith("DIR "):
             return 0
         if u.startswith("LOCAL"):
             return 1
@@ -365,6 +412,7 @@ def run_extraction(
             end_arrow_val = seg.get("end_arrow", "0")
             start_locked = seg.get("begin_locked", False) or start_has_arrow
             end_locked = seg.get("end_locked", False) or end_has_arrow
+            seg_is_colored = seg.get("is_colored", False)
 
             extended = True
             while extended:
@@ -383,6 +431,7 @@ def run_extraction(
                         end_has_arrow = cand.get("has_end_arrow", False)
                         end_arrow_val = cand.get("end_arrow", "0")
                         end_locked = c_end_locked
+                        seg_is_colored = seg_is_colored or cand.get("is_colored", False)
                         used.add(j)
                         chain_ids.append(cand["id"])
                         extended = True
@@ -391,6 +440,7 @@ def run_extraction(
                         end_has_arrow = cand.get("has_begin_arrow", False)
                         end_arrow_val = cand.get("begin_arrow", "0")
                         end_locked = c_start_locked
+                        seg_is_colored = seg_is_colored or cand.get("is_colored", False)
                         used.add(j)
                         chain_ids.append(cand["id"])
                         extended = True
@@ -399,6 +449,7 @@ def run_extraction(
                         start_has_arrow = cand.get("has_begin_arrow", False)
                         start_arrow_val = cand.get("begin_arrow", "0")
                         start_locked = c_start_locked
+                        seg_is_colored = seg_is_colored or cand.get("is_colored", False)
                         used.add(j)
                         chain_ids.insert(0, cand["id"])
                         extended = True
@@ -407,6 +458,7 @@ def run_extraction(
                         start_has_arrow = cand.get("has_end_arrow", False)
                         start_arrow_val = cand.get("end_arrow", "0")
                         start_locked = c_end_locked
+                        seg_is_colored = seg_is_colored or cand.get("is_colored", False)
                         used.add(j)
                         chain_ids.insert(0, cand["id"])
                         extended = True
@@ -421,6 +473,7 @@ def run_extraction(
                 "has_end_arrow": end_has_arrow,
                 "begin_arrow": start_arrow_val,
                 "end_arrow": end_arrow_val,
+                "is_colored": seg_is_colored,
                 "text": seg.get("text", ""),
             })
 
@@ -481,6 +534,7 @@ def run_extraction(
                         "has_end_arrow": b_right_arr,
                         "begin_arrow": "2.0" if a_left_arr else "0",
                         "end_arrow": "2.0" if b_right_arr else "0",
+                        "is_colored": a.get("is_colored", False) or b.get("is_colored", False),
                         "text": a.get("text", "") or b.get("text", ""),
                     }
                     stitched[best_j] = None
@@ -731,6 +785,7 @@ def run_extraction(
                     endpoints = get_line_endpoints(s)
                     if endpoints is not None:
                         has_b_arr, has_e_arr, b_arr_val, e_arr_val = get_connector_arrows(s)
+                        conn_is_colored, _ = get_connector_color_status(s)
                         raw_connectors.append({
                             "id": s.ID,
                             "bx": endpoints[0],
@@ -741,6 +796,7 @@ def run_extraction(
                             "has_end_arrow": has_e_arr,
                             "begin_arrow": b_arr_val,
                             "end_arrow": e_arr_val,
+                            "is_colored": conn_is_colored,
                             "text": compact_txt,
                         })
                         continue
@@ -1044,7 +1100,11 @@ def run_extraction(
 
                     src_is_new = src_board["is_new"]
                     snk_is_new = snk_board["is_new"]
-                    if only_colored_internal_fibers and not (src_is_new or snk_is_new):
+                    conn_is_new = conn.get("is_colored", False)
+
+                    # Dianggap koneksi baru jika salah satu board berwarna ATAU garis konektornya berwarna
+                    is_new_connection = src_is_new or snk_is_new or conn_is_new
+                    if only_colored_internal_fibers and not is_new_connection:
                         continue
 
                     is_same_board = (src_board["shape_id"] == snk_board["shape_id"])
@@ -1101,10 +1161,12 @@ def run_extraction(
                     else:
                         loc_label = base_loc_label
 
-                    if (src_is_new and not snk_is_new) or (not src_is_new and snk_is_new):
-                        rem_val = "CONNECT DURING MIGRATION"
-                    elif src_is_new and snk_is_new:
+                    # Penentuan Remarks
+                    if src_is_new and snk_is_new:
                         rem_val = "CONNECT DURING DAYTIME"
+                    elif is_new_connection:
+                        # Mencakup: (baru <-> lama) ATAU (lama <-> lama tapi konektornya berwarna)
+                        rem_val = "CONNECT DURING MIGRATION"
                     else:
                         rem_val = ""
 
@@ -1134,6 +1196,7 @@ def run_extraction(
                             "Direction_Swapped": swapped,
                             "Src_Board_New": src_is_new,
                             "Snk_Board_New": snk_is_new,
+                            "Conn_Is_Colored": conn_is_new,
                         },
                     })
 
@@ -1148,6 +1211,9 @@ def run_extraction(
             **rec["debug"],
             **rec["main"],
         })
+
+    loc_color_map = generate_loc_color_map(internal_fiber_rows)
+    board_color_map = generate_board_group_color_map(board_insert_rows)
 
     # EXPORT KE EXCEL (Sesuai Mode & Developer Option)
     df_board_insert = pd.DataFrame(board_insert_rows)
@@ -1171,12 +1237,59 @@ def run_extraction(
                 df_unmatched.to_excel(writer, sheet_name="Debug_Unmatched_Connectors", index=False)
 
     wb = openpyxl.load_workbook(output_excel)
+
+    # Pewarnaan sheet Board Insert berdasarkan Subrack Name + Shelf
+    if "Board Insert" in wb.sheetnames:
+        ws_b = wb["Board Insert"]
+        subrack_col_idx = None
+        shelf_col_idx = None
+        for col in range(1, ws_b.max_column + 1):
+            header_val = str(ws_b.cell(row=1, column=col).value or "").strip()
+            if header_val == "Subrack Name":
+                subrack_col_idx = col
+            elif header_val == "Shelf":
+                shelf_col_idx = col
+
+        if subrack_col_idx is not None and shelf_col_idx is not None:
+            for row_idx in range(2, ws_b.max_row + 1):
+                subrack_val = str(ws_b.cell(row=row_idx, column=subrack_col_idx).value or "").strip()
+                shelf_val = str(ws_b.cell(row=row_idx, column=shelf_col_idx).value or "").strip()
+                group_key = f"{subrack_val}||{shelf_val}"
+                hex_bg = board_color_map.get(group_key)
+                if hex_bg:
+                    row_fill = PatternFill(
+                        start_color=hex_bg, end_color=hex_bg, fill_type="solid"
+                    )
+                    for col_idx in range(1, ws_b.max_column + 1):
+                        ws_b.cell(row=row_idx, column=col_idx).fill = row_fill
+
+    # Pewarnaan sheet Internal Fibers berdasarkan LOC
     if "Internal Fibers" in wb.sheetnames:
         ws = wb["Internal Fibers"]
         ws["C1"] = ""
         ws["D1"] = ""
         ws["G1"] = ""
         ws["H1"] = ""
+
+        # Warnai sel dari kolom A sampai LOC sesuai distribusi Hue
+        loc_col_idx = None
+        for col in range(1, ws.max_column + 1):
+            if str(ws.cell(row=1, column=col).value).strip() == "LOC":
+                loc_col_idx = col
+                break
+
+        if loc_col_idx is not None:
+            fill_end_col = loc_col_idx  # Sampai kolom LOC (kolom I), sebelum Remarks
+            for row_idx in range(2, ws.max_row + 1):
+                loc_val = str(ws.cell(row=row_idx, column=loc_col_idx).value or "")
+                hex_bg = loc_color_map.get(loc_val)
+                if hex_bg:
+                    row_fill = PatternFill(
+                        start_color=hex_bg, end_color=hex_bg, fill_type="solid"
+                    )
+                    for col_idx in range(1, fill_end_col + 1):
+                        ws.cell(row=row_idx, column=col_idx).fill = row_fill
+
     wb.save(output_excel)
 
     daytime_cnt = sum(1 for r in internal_fiber_rows if "DAYTIME" in r.get("Remarks", ""))
@@ -1187,6 +1300,8 @@ def run_extraction(
         "board_insert": board_insert_rows,
         "internal_fibers": internal_fiber_rows,
         "unmatched": unmatched_conn_rows if developer_mode else [],
+        "loc_colors": loc_color_map,
+        "board_colors": board_color_map,
         "stats": {
             "board_count": len(board_insert_rows),
             "fiber_count": len(internal_fiber_rows),
