@@ -1,10 +1,10 @@
 const BADGE = {
   loading: {
-    box: "bg-amber-50 text-amber-700 border-amber-200",
+    box: "bg-amber-50 text-amber-700 border-amber-200 cursor-help",
     dot: "bg-amber-500 animate-ping",
   },
   ready: {
-    box: "bg-emerald-50 text-emerald-700 border-emerald-200",
+    box: "bg-emerald-50 text-emerald-700 border-emerald-200 cursor-help",
     dot: "bg-emerald-500",
   },
   error: {
@@ -13,7 +13,7 @@ const BADGE = {
   },
 };
 
-export default function Header({ status, statusText }) {
+export default function Header({ status, info }) {
   const b = BADGE[status];
   return (
     <header className="bg-white border-b border-slate-200 sticky top-0 z-20">
@@ -28,9 +28,15 @@ export default function Header({ status, statusText }) {
           </div>
         </div>
 
-        <div className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border ${b.box}`}>
+        <div
+          title={info.title}
+          className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${b.box}`}
+        >
           <span className={`w-2 h-2 rounded-full ${b.dot}`} />
-          <span>{statusText}</span>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:gap-1.5">
+            <span className="font-semibold">{info.text}</span>
+            {info.subText && <span className="text-[11px] opacity-80 hidden md:inline">{info.subText}</span>}
+          </div>
         </div>
       </div>
     </header>

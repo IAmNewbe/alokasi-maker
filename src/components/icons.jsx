@@ -35,9 +35,9 @@ export const ChevronIcon = ({ className = "w-4 h-4" }) => (
   </svg>
 );
 
-export const SearchIcon = ({ className = "w-3.5 h-3.5" }) => (
+export const InfoIcon = ({ className = "w-4 h-4" }) => (
   <svg className={className} {...base}>
-    <path {...p} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+    <path {...p} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
   </svg>
 );
 

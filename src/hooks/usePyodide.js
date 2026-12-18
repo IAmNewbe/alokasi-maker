@@ -1,14 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import pyCode from "../python/extract.py?raw";
 
-// Singleton supaya tidak load dua kali (React StrictMode menjalankan effect 2x di dev)
+// Singleton supaya Pyodide tidak dimuat dua kali (React StrictMode menjalankan effect 2x di dev)
 let pyodidePromise = null;
+let stage = "loading"; // loading | installing
+let stageListener = null;
 
-function initPyodide(onProgress) {
+function setStageGlobal(next) {
+  stage = next;
+  stageListener?.(next);
+}
+
+function initPyodide() {
   if (!pyodidePromise) {
     pyodidePromise = (async () => {
       const pyodide = await window.loadPyodide();
-      onProgress("Menginstal pandas, openpyxl & vsdx...");
+      setStageGlobal("installing");
       await pyodide.loadPackage(["pandas", "micropip"]);
       const micropip = pyodide.pyimport("micropip");
       await micropip.install(["openpyxl", "vsdx"]);
@@ -16,58 +23,84 @@ function initPyodide(onProgress) {
       return pyodide;
     })().catch((err) => {
       pyodidePromise = null;
+      stage = "loading";
       throw err;
     });
   }
   return pyodidePromise;
 }
 
+const INFO = {
+  loading: {
+    text: "Memuat Sistem...",
+    subText: "(Inisialisasi Python Engine)",
+    title: "Engine: Pyodide WebAssembly (Lokal)",
+  },
+  installing: {
+    text: "Memuat Sistem...",
+    subText: "(Menginstal pandas, openpyxl & vsdx)",
+    title: "Sedang menginstal paket Python: pandas, openpyxl, vsdx di memori lokal",
+  },
+  ready: {
+    text: "Sistem Siap Digunakan",
+    subText: "• Python Wasm (Lokal)",
+    title: "Runtime Python (Pyodide) siap. Paket terpasang: pandas, openpyxl, vsdx. 100% berjalan lokal.",
+  },
+  error: {
+    text: "Gagal Memuat Sistem",
+    subText: "",
+    title: "Engine: Pyodide WebAssembly (Lokal)",
+  },
+};
+
 export function usePyodide() {
   const pyodideRef = useRef(null);
   const [status, setStatus] = useState("loading"); // loading | ready | error
-  const [statusText, setStatusText] = useState("Memuat Engine Python & Library...");
+  const [curStage, setCurStage] = useState(stage);
   const [error, setError] = useState(null);
 
   useEffect(() => {
     let cancelled = false;
-    initPyodide((txt) => !cancelled && setStatusText(txt))
+    setCurStage(stage);
+    stageListener = (s) => !cancelled && setCurStage(s);
+
+    initPyodide()
       .then((pyodide) => {
         if (cancelled) return;
         pyodideRef.current = pyodide;
         setStatus("ready");
-        setStatusText("Runtime Python Siap (Lokal)");
       })
       .catch((err) => {
         if (cancelled) return;
         setStatus("error");
-        setStatusText("Gagal Memuat Runtime");
         setError(err.message);
       });
+
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const runExtraction = useCallback(({ cabinetBytes, fiberBytes, outName, options }) => {
-    const pyodide = pyodideRef.current;
-    const cabFile = "input_cabinet.vsdx";
-    const fibFile = "input_fiber.vsdx";
+  const info = status === "loading" ? INFO[curStage] : INFO[status];
 
-    pyodide.FS.writeFile(cabFile, cabinetBytes);
-    pyodide.FS.writeFile(fibFile, fiberBytes);
+  const runExtraction = useCallback(({ mode, cabinetBytes, fiberBytes, outName, options }) => {
+    const pyodide = pyodideRef.current;
+    const cabFile = cabinetBytes ? "input_cabinet.vsdx" : "";
+    const fibFile = fiberBytes ? "input_fiber.vsdx" : "";
+
+    if (cabinetBytes) pyodide.FS.writeFile(cabFile, cabinetBytes);
+    if (fiberBytes) pyodide.FS.writeFile(fibFile, fiberBytes);
 
     const runFunc = pyodide.globals.get("run_extraction");
     try {
       const resJsonStr = runFunc(
+        mode,
         cabFile,
         fibFile,
         outName,
-        options.stripTm,
-        options.zeroPad,
         options.onlyColoredBoard,
         options.onlyColoredFiber,
-        options.sameBoardLoop,
-        options.dedupWss
+        options.developerMode
       );
       const result = JSON.parse(resJsonStr);
       const excelBytes = pyodide.FS.readFile(outName);
@@ -77,5 +110,5 @@ export function usePyodide() {
     }
   }, []);
 
-  return { status, statusText, error, runExtraction };
+  return { status, info, error, runExtraction };
 }

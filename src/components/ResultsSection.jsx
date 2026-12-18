@@ -1,23 +1,8 @@
 import { useMemo } from "react";
-import { SearchIcon } from "./icons";
-
-const TABS = [
-  { id: "board", label: "Board Insert", countKey: "board_count" },
-  { id: "fiber", label: "Internal Fibers", countKey: "fiber_count" },
-  { id: "unmatched", label: "Unmatched", countKey: "unmatched_count" },
-];
-
-const KPIS = [
-  { label: "Board Insert", key: "board_count", color: "text-slate-900" },
-  { label: "Total Internal Fibers", key: "fiber_count", color: "text-indigo-600" },
-  { label: "Connect Daytime", key: "daytime_count", color: "text-emerald-600" },
-  { label: "Connect Migration", key: "migration_count", color: "text-amber-600" },
-  { label: "Unmatched Connectors", key: "unmatched_count", color: "text-rose-600", wide: true },
-];
+import { InfoIcon} from "./icons";
 
 function Cell({ col, value }) {
-  const val = value ?? "";
-  const str = String(val);
+  const str = String(value ?? "");
   let cls = "px-3 py-2 whitespace-nowrap text-slate-700";
 
   if (col === "Remarks" && str.includes("DAYTIME")) {
@@ -38,7 +23,38 @@ function Cell({ col, value }) {
   return <td className={cls}>{str}</td>;
 }
 
-export default function ResultsSection({ stats, data, activeTab, onTabChange, search, onSearchChange }) {
+export default function ResultsSection({
+  stats,
+  data,
+  mode,
+  devMode,
+  activeTab,
+  onTabChange,
+  search,
+  onSearchChange,
+}) {
+  const showBoard = mode !== "fiber";
+  const showFiber = mode !== "cabinet";
+  const showUnmatched = devMode && mode !== "cabinet";
+
+  let kpiGridClass = "grid grid-cols-2 sm:grid-cols-4 gap-4";
+  if (mode === "cabinet") kpiGridClass = "grid grid-cols-1 sm:grid-cols-2 gap-4";
+  else if (devMode && mode === "full") kpiGridClass = "grid grid-cols-2 sm:grid-cols-5 gap-4";
+
+  const kpis = [
+    { show: showBoard, label: "Board Insert", value: stats.board_count, color: "text-slate-900" },
+    { show: showFiber, label: "Total Internal Fibers", value: stats.fiber_count, color: "text-indigo-600" },
+    { show: showFiber, label: "Connect Daytime", value: stats.daytime_count, color: "text-emerald-600" },
+    { show: showFiber, label: "Connect Migration", value: stats.migration_count, color: "text-amber-600" },
+    { show: showUnmatched, label: "Unmatched Connectors", value: stats.unmatched_count, color: "text-rose-600", rose: true },
+  ].filter((k) => k.show);
+
+  const tabs = [
+    { id: "board", label: "Board Insert", count: stats.board_count, show: showBoard },
+    { id: "fiber", label: "Internal Fibers", count: stats.fiber_count, show: showFiber },
+    { id: "unmatched", label: "Unmatched", count: stats.unmatched_count, show: showUnmatched, rose: true },
+  ].filter((t) => t.show);
+
   const filtered = useMemo(() => {
     const rows = data[activeTab] || [];
     const q = search.toLowerCase().trim();
@@ -48,19 +64,29 @@ export default function ResultsSection({ stats, data, activeTab, onTabChange, se
 
   const cols = filtered.length ? Object.keys(filtered[0]) : [];
 
+  function tabClass(t) {
+    const active = activeTab === t.id;
+    if (t.rose) {
+      return active
+        ? "bg-rose-600 text-white"
+        : "bg-white text-rose-600 border border-rose-200 hover:bg-rose-50";
+    }
+    return active
+      ? "bg-indigo-600 text-white"
+      : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50";
+  }
+
   return (
     <div className="space-y-6">
       {/* KPI */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-        {KPIS.map((k) => (
+      <div className={kpiGridClass}>
+        {kpis.map((k) => (
           <div
-            key={k.key}
-            className={`bg-white p-4 rounded-xl border border-slate-200 shadow-sm ${
-              k.wide ? "col-span-2 sm:col-span-1" : ""
-            }`}
+            key={k.label}
+            className={`bg-white p-4 rounded-xl border shadow-sm ${k.rose ? "border-rose-200" : "border-slate-200"}`}
           >
-            <div className="text-xs font-medium text-slate-500">{k.label}</div>
-            <div className={`text-2xl font-bold mt-1 ${k.color}`}>{stats[k.key]}</div>
+            <div className={`text-xs font-medium ${k.rose ? "text-rose-600" : "text-slate-500"}`}>{k.label}</div>
+            <div className={`text-2xl font-bold mt-1 ${k.color}`}>{k.value}</div>
           </div>
         ))}
       </div>
@@ -69,17 +95,13 @@ export default function ResultsSection({ stats, data, activeTab, onTabChange, se
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="border-b border-slate-200 px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-slate-50/60">
           <div className="flex items-center gap-2">
-            {TABS.map((t) => (
+            {tabs.map((t) => (
               <button
                 key={t.id}
                 onClick={() => onTabChange(t.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
-                  activeTab === t.id
-                    ? "bg-indigo-600 text-white"
-                    : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
-                }`}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${tabClass(t)}`}
               >
-                {t.label} ({stats[t.countKey]})
+                {t.label} ({t.count})
               </button>
             ))}
           </div>
@@ -92,7 +114,7 @@ export default function ResultsSection({ stats, data, activeTab, onTabChange, se
               placeholder="Cari board, slot, port, LOC..."
               className="w-full pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-            <SearchIcon className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
+            <InfoIcon  className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2" />
           </div>
         </div>
 
